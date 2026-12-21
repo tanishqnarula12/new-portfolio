@@ -84,6 +84,29 @@
   }
 }
 
+/* the portrait behind an iron mask (tn.js initPortal): replaces the photo and its colour reveal */
+#fig.tn-has-portal > .fig__img, #fig.tn-has-portal > #figCanvas { visibility: hidden !important; }
+.tn-portal { position: absolute; inset: 0; z-index: 2; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: none; }
+.tn-portal > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tn-portal__still, .tn-portal__gl, .tn-portal__fx { pointer-events: none; }
+.tn-portal__still, .tn-portal__gl {
+  -webkit-mask-image: radial-gradient(50% 50% at 50% 46%, #000 58%, transparent 100%);
+  mask-image: radial-gradient(50% 50% at 50% 46%, #000 58%, transparent 100%);
+}
+.tn-portal__still { object-fit: cover; transition: opacity .3s; }
+.tn-portal__gl { opacity: 0; transition: opacity .3s; }
+.tn-portal.on .tn-portal__gl { opacity: 1; }
+.tn-portal.on .tn-portal__still { opacity: 0; }
+.tn-portal__hit { appearance: none; border: 0; padding: 0; margin: 0; background: transparent; cursor: none; border-radius: 0; }
+.tn-portal__hit:focus-visible { outline: 2px solid currentColor; outline-offset: -6px; }
+@media (hover: none) { .tn-portal, .tn-portal__hit { cursor: auto; } }
+/* light mode: the portrait alone, no mask; clicks fall through to the portrait (it opens the ability card) */
+.tn-portal.off { pointer-events: none; cursor: auto; }
+.tn-portal.off .tn-portal__gl, .tn-portal.off .tn-portal__fx, .tn-portal.off .tn-portal__hit { display: none; }
+.tn-portal.off .tn-portal__still { opacity: 1;
+  -webkit-mask-image: radial-gradient(44% 42% at 50% 44%, #000 34%, rgba(0,0,0,.55) 62%, transparent 100%);
+  mask-image: radial-gradient(44% 42% at 50% 44%, #000 34%, rgba(0,0,0,.55) 62%, transparent 100%); }
+
 /* the "My ability card" tag on the portrait */
 .fig__card {
   position: absolute; left: 8%; bottom: 16%; z-index: 3;
@@ -647,8 +670,8 @@ main .chip[style*="min-height"] { align-items: stretch !important; }   /* .chip 
 }
 
 /* the header badge on phones: Tanishq's avatar instead of the "T." monogram */
-.mob-hdr__badge { background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(26, 23, 21, .06) !important; overflow: hidden; }
-html[data-mode=dark] .mob-hdr__badge { background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; }
+.mob-hdr__badge { background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(26, 23, 21, .06) !important; overflow: hidden; }
+html[data-mode=dark] .mob-hdr__badge { background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; }
 .mob-hdr__badge > * { visibility: hidden; }
 
 /* the questionnaire: a solid sheet, not frosted glass (on a phone the hero showed through it) */
@@ -698,7 +721,7 @@ body:has(#stack) #loader, body:has(main.shell) #loader { display: none !importan
 .navm .close-btn:active svg { transform: rotate(90deg) scale(.9); }
 /* the menu's own logo: the avatar (the old badge clipped "Tanishq." into a circle) */
 .navm__top .brand { width: 40px; height: 40px; flex: none; border-radius: 50%; overflow: hidden; font-size: 0;
-  background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; border: 1px solid rgba(255, 255, 255, .14); }
+  background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; border: 1px solid rgba(255, 255, 255, .14); }
 .navm__top .brand > * { display: none !important; }
 /* the status line at the bottom: quiet on the dark menu instead of a bright white pill */
 .navm .clock { background: rgba(255, 255, 255, .06) !important; border: 1px solid rgba(255, 255, 255, .14) !important; box-shadow: none !important;

@@ -1145,7 +1145,7 @@
   if (IS_HOME && !EMBED) safe('card', initCard);
 
   function initCard() {
-    const CARD_IMG = '/images/profile/tanishq-card-v2.webp';
+    const CARD_IMG = '/images/profile/tanishq-card-v3.webp';
     let layer = null, card = null, lastFocus = null, open = false, loadedOnce = false;
     const tilt = { rx: 0, ry: 0, px: 0, py: 0, lift: 0 };
     const paint = () => {
@@ -1174,7 +1174,7 @@
           <span class="tc__in" aria-hidden="true">
             <span class="tc__face tc__front">
               <span class="tc__top"><span class="tc__badge">TN</span><span>AI · Web · UI/UX</span></span>
-              <span class="tc__win"><i class="tc__grid"></i><i class="tc__ring"></i><img class="tc__me" src="/images/profile/tanishq-card-v2.webp" alt="" decoding="async"><i class="tc__wsh"></i></span>
+              <span class="tc__win"><i class="tc__grid"></i><i class="tc__ring"></i><img class="tc__me" src="/images/profile/tanishq-card-v3.webp" alt="" decoding="async"><i class="tc__wsh"></i></span>
               <span class="tc__name">Tanishq Narula</span>
               <span class="tc__role">Software Developer · AI Builder · Designer</span>
               <i class="tc__rule"></i>
@@ -1313,14 +1313,554 @@
       $('.hdr')?.classList.remove('away'); $('#cord')?.classList.remove('away');
       (lastFocus && lastFocus.focus ? lastFocus : D.getElementById('holoOpen'))?.focus({ preventScroll: true });
     }
-    // the tag on the portrait opens it, and so does a click anywhere on the portrait
+    // the tag on the portrait opens it (a click on the masked portrait itself shatters the mask)
     addEventListener('click', e => {
       if (e.button || !e.target.closest('#holoOpen, #fig')) return;
-      if (e.target.closest('#holoOpen') || canHover()) { e.preventDefault(); show(); }
+      if (e.target.closest('#holoOpen') || (canHover() && !e.target.closest('.tn-portal'))) { e.preventDefault(); show(); }
     });
     // warm the card's picture once the page has settled, so it opens fully drawn
-    addEventListener('load', () => setTimeout(() => { const i = new Image(); i.decoding = 'async'; i.src = '/images/profile/tanishq-card-v2.webp'; }, 1500), { once: true });
+    addEventListener('load', () => setTimeout(() => { const i = new Image(); i.decoding = 'async'; i.src = '/images/profile/tanishq-card-v3.webp'; }, 1500), { once: true });
   }
+
+  /* ================================================================== the portrait: an iron mask over the face (home page)
+     A vanilla port of the Unmask Portal component (21st.dev, WebGL2). The mask is cut into glass-like Voronoi
+     shards; under the pointer they crack, lift and tip away to show the face beneath. A click, tap, Enter or
+     Space shatters every shard, the next one (or Escape) puts them back. Dark mode only: in light mode the
+     portrait shows on its own, still. The edges fade out (tn.css), so the picture sinks into the hero's
+     background. Without WebGL2 the mask stays still. */
+  function initPortal() {
+    const fig = D.getElementById('fig');
+    if (!fig || fig.querySelector('.tn-portal')) return;
+
+    const DIR = '/images/profile/portal/';
+    const LOOK = { mask: DIR + 'tn-mask-dark.webp', reveal: DIR + 'tn-face-dark.webp', glow: '#40ff99' };
+    const PORTRAIT = '/images/profile/tanishq-hero-v3.webp';
+    const isDark = () => root.dataset.mode === 'dark';
+    const S = { hoverEffect: 'shatter', shardDensity: 1, revealSize: 30, lift: 1, parallax: 1, grain: 2.5, vignette: 0.9, sparks: true };
+    const reduce = reduced();
+    const LABEL = 'Portrait of Tanishq Narula behind an iron mask. Move over it to crack the mask; click to shatter it.';
+
+    const host = D.createElement('div');
+    host.className = 'tn-portal';
+    host.innerHTML = '<img class="tn-portal__still" alt="" aria-hidden="true" draggable="false" decoding="async">'
+      + '<canvas class="tn-portal__gl" aria-hidden="true"></canvas><canvas class="tn-portal__fx" aria-hidden="true"></canvas>'
+      + '<button type="button" class="tn-portal__hit" aria-pressed="false"></button>';
+    const still = host.children[0], canvas = host.children[1], sparkCanvas = host.children[2], button = host.children[3];
+    button.setAttribute('aria-label', LABEL);
+    const setStill = () => { host.classList.toggle('off', !isDark()); still.src = isDark() ? LOOK.mask : PORTRAIT; };
+    setStill();
+    fig.insertBefore(host, D.getElementById('holoOpen'));
+    fig.classList.add('tn-has-portal');
+
+    const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true, alpha: true });
+    const spark = sparkCanvas.getContext('2d');
+    if (!gl || !spark) return;
+
+    const MAX_PIXEL_RATIO = 2, FOCUS_X = 0.5, FOCUS_Y = 0.6, THICKNESS = 0.014, GROW = 1.006, CAMERA_DISTANCE = 3.2,
+      STRIDE = 10, MAX_SPARKS = 1600, MAX_COLUMNS = 36;
+
+    // the edges fade out through a CSS mask on the canvas (tn.css), so the shards stay solid and seamless here
+    const FADE_GLSL = '';
+    const BACK_VERTEX = `#version 300 es
+in vec2 aPosition;
+out vec2 vUv;
+void main() { vUv = aPosition * 0.5 + 0.5; gl_Position = vec4(aPosition, 0.999, 1.0); }`;
+    // one picture spread over the whole area, drawn into a texture once per size
+    const COMPOSE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSource;
+uniform vec2 uScale;
+uniform float uZoom;
+uniform float uGamma;
+uniform float uVignette;
+void main() {
+  vec2 q = vUv - 0.5;
+  vec3 c = texture(uSource, (q * uZoom) * uScale + 0.5).rgb;
+  c = pow(max(c * (1.0 - dot(q, q) * uVignette), 0.0), vec3(uGamma));
+  outColor = vec4(c, 1.0);
+}`;
+    // the face beneath, lit by the glow where the shards have lifted
+    const BACK_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uUnder;
+uniform vec2 uCursor;
+uniform vec2 uTilt;
+uniform vec2 uFocus;
+uniform vec3 uGlow;
+uniform float uHeight;
+uniform float uUnit;
+uniform float uHover;
+uniform float uOpen;
+uniform float uBurst;
+uniform float uTime;
+uniform float uGrain;
+${FADE_GLSL}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 43758.5453); }
+void main() {
+  vec3 c = texture(uUnder, vUv + uTilt * 0.012 * uUnit).rgb;
+  vec2 w = vec2(vUv.x, vUv.y * uHeight);
+  float d = length(w - uCursor) / uUnit;
+  float pool = exp(-d * d / 0.075) * uHover * (1.0 - uOpen) * smoothstep(0.0, 0.25, d);
+  c = mix(c, c * (0.62 + 0.5 * uGlow), pool * 0.55);
+  c += uGlow * 0.08 * pool;
+  c += uGlow * 0.28 * uBurst * (1.0 - smoothstep(0.0, 0.9, length(w - uFocus) / uUnit));
+  c += (hash(floor(gl_FragCoord.xy) * 0.37 + fract(uTime * 7.0)) - 0.5) * uGrain;
+  outColor = vec4(c, 1.0);
+}`;
+    const SHARD_VERTEX = `#version 300 es
+in vec3 aPosition;
+in vec3 aNormal;
+in vec2 aUv;
+in float aEdge;
+in float aSide;
+uniform mat4 uProjection;
+uniform mat4 uView;
+uniform mat4 uModel;
+out vec2 vUv;
+out vec3 vNormal;
+out vec3 vWorld;
+out float vEdge;
+out float vSide;
+void main() {
+  vec4 world = uModel * vec4(aPosition, 1.0);
+  vWorld = world.xyz;
+  vNormal = mat3(uModel) * aNormal;
+  vUv = aUv; vEdge = aEdge; vSide = aSide;
+  gl_Position = uProjection * uView * world;
+}`;
+    // a shard: the mask on its face, dark lit edges on its sides
+    const SHARD_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vNormal;
+in vec3 vWorld;
+in float vEdge;
+in float vSide;
+out vec4 outColor;
+uniform sampler2D uTop;
+uniform vec2 uTilt;
+uniform vec3 uEye;
+uniform vec3 uGlow;
+uniform float uCrack;
+uniform float uLift;
+uniform float uAlpha;
+uniform float uFlash;
+uniform float uUnit;
+${FADE_GLSL}
+void main() {
+  vec3 n = normalize(vNormal);
+  if (!gl_FrontFacing) n = -n;
+  vec3 view = normalize(uEye - vWorld);
+  vec3 light = normalize(vec3(-0.45, 0.7, 0.8));
+  vec3 fill = normalize(vec3(0.8, 0.2, 0.5));
+  vec3 col;
+  if (vSide > 0.5) {
+    // at rest a wall wears the picture, so the seams between flat shards never show; it darkens as it cracks
+    vec3 rim = vec3(0.035, 0.045, 0.04) + uGlow * 0.9 * (uCrack * 0.55 + uLift * 0.9) + vec3(0.12) * pow(max(dot(n, light), 0.0), 6.0);
+    col = mix(texture(uTop, vUv).rgb, rim, clamp(uCrack * 2.0 + uLift * 4.0 + uFlash, 0.0, 1.0));
+  } else {
+    vec3 t = texture(uTop, vUv + uTilt * 0.02 * uUnit).rgb;
+    float tip = 1.0 - n.z;
+    float diffuse = mix(1.0, 0.55 + 0.6 * max(dot(n, light), 0.0) + 0.15 * max(dot(n, fill), 0.0), clamp(tip * 6.0, 0.0, 1.0));
+    float spec = pow(max(dot(reflect(-view, n), light), 0.0), 38.0) * clamp(tip * 8.0, 0.0, 1.0);
+    col = t * diffuse + vec3(0.85, 1.0, 0.92) * spec * 0.55;
+    float edge = smoothstep(0.075, 0.0, vEdge);
+    col += uGlow * edge * (uCrack * 1.15 + uFlash * 2.0 + uLift * 0.72);
+  }
+  float alpha = uAlpha;
+  outColor = vec4(col * alpha, alpha);
+}`;
+
+    const createProgram = (vs, fs, attributes) => {
+      const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      const v = compile(gl.VERTEX_SHADER, vs), f = compile(gl.FRAGMENT_SHADER, fs), program = gl.createProgram();
+      gl.attachShader(program, v); gl.attachShader(program, f);
+      attributes.forEach((name, i) => gl.bindAttribLocation(program, i, name));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+      const uniforms = {};
+      const total = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < total; i++) { const name = gl.getActiveUniform(program, i).name; uniforms[name] = gl.getUniformLocation(program, name); }
+      return { program, uniforms };
+    };
+    const back = createProgram(BACK_VERTEX, BACK_FRAGMENT, ['aPosition']);
+    const compose = createProgram(BACK_VERTEX, COMPOSE_FRAGMENT, ['aPosition']);
+    const shard = createProgram(SHARD_VERTEX, SHARD_FRAGMENT, ['aPosition', 'aNormal', 'aUv', 'aEdge', 'aSide']);
+    if (!back || !compose || !shard) return;
+
+    // keeps the side of the bisector nearer the site
+    const clipPolygon = (polygon, mx, my, nx, ny) => {
+      const out = [], side = p => (p[0] - mx) * nx + (p[1] - my) * ny;
+      for (let i = 0; i < polygon.length; i++) {
+        const a = polygon[i], b = polygon[(i + 1) % polygon.length], da = side(a), db = side(b);
+        if (da <= 0) out.push(a);
+        if ((da <= 0) !== (db <= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+      }
+      return out;
+    };
+    // a Voronoi cut of the whole area, finer over the face, every shard's face and side walls in one buffer
+    const buildShards = (height, density, unit, focusX, focusY) => {
+      let seed = 7;
+      const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const columns = Math.min(MAX_COLUMNS, Math.max(4, Math.round((10 * density) / unit)));
+      const rows = Math.max(4, Math.round(columns * height * 1.04));
+      const sites = [];
+      for (let j = 0; j < rows; j++) for (let i = 0; i < columns; i++) sites.push([(i + 0.15 + rand() * 0.7) / columns, ((j + 0.15 + rand() * 0.7) / rows) * height]);
+      const extra = Math.round(60 * density * density);
+      for (let k = 0; k < extra; k++) {
+        const angle = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 0.28 * unit;
+        sites.push([focusX + Math.cos(angle) * r * 0.9, focusY + Math.sin(angle) * r]);
+      }
+      const vertices = [], indices = [], shards = [];
+      sites.forEach((site, i) => {
+        let polygon = [[0, 0], [1, 0], [1, height], [0, height]];
+        for (let j = 0; j < sites.length && polygon.length; j++) {
+          if (j === i) continue;
+          const o = sites[j];
+          polygon = clipPolygon(polygon, (site[0] + o[0]) / 2, (site[1] + o[1]) / 2, o[0] - site[0], o[1] - site[1]);
+        }
+        const rnd = rand(), axisJ = rand();
+        if (polygon.length < 3) return;
+        let cx = 0, cy = 0;
+        polygon.forEach(p => { cx += p[0]; cy += p[1]; });
+        cx /= polygon.length; cy /= polygon.length;
+        const start = indices.length;
+        const add = (x, y, z, n, edge, side) => { vertices.push(x, y, z, n[0], n[1], n[2], cx + x, (cy + y) / height, edge, side); return vertices.length / STRIDE - 1; };
+        const points = polygon.map(p => [(p[0] - cx) * GROW, (p[1] - cy) * GROW]);
+        const centre = add(0, 0, 0, [0, 0, 1], 1, 0);
+        const ring = points.map(p => add(p[0], p[1], 0, [0, 0, 1], 0, 0));
+        ring.forEach((a, k) => indices.push(centre, a, ring[(k + 1) % ring.length]));
+        points.forEach((p, k) => {
+          const q = points[(k + 1) % points.length], nx = q[1] - p[1], ny = p[0] - q[0], len = Math.hypot(nx, ny) || 1, n = [nx / len, ny / len, 0];
+          const a = add(p[0], p[1], 0, n, 0, 1), b = add(q[0], q[1], 0, n, 0, 1);
+          const c = add(q[0], q[1], -THICKNESS * unit, n, 0, 1), d = add(p[0], p[1], -THICKNESS * unit, n, 0, 1);
+          indices.push(a, b, c, a, c, d);
+        });
+        shards.push({ cx, cy, rnd, axisJ, start, count: indices.length - start, z: 0, vz: 0, ang: 0, va: 0, ox: 0, oy: 0, crack: 0, lift: 0, flash: 0, alpha: 1,
+          ax: [1, 0, 0], fa: 0, flying: false, fly: [0, 0, 0], fv: [0, 0, 0], spin: 0, back: null });
+      });
+      return { shards, vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
+    };
+    const normalize = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+    const hexColor = ([r, g, b], alpha = 1) => `#${[r, g, b, Math.min(1, Math.max(0, alpha)) * 255].map(v => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+    const readColor = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const loadImage = src => new Promise((resolve, reject) => { const im = new Image(); im.decoding = 'async'; im.onload = () => resolve(im); im.onerror = reject; im.src = src; });
+
+    // the face beneath: one triangle over the whole canvas
+    const backVao = gl.createVertexArray(), backBuffer = gl.createBuffer();
+    gl.bindVertexArray(backVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, backBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    // the shards, rebuilt when the shape changes
+    const shardVao = gl.createVertexArray(), shardBuffer = gl.createBuffer(), indexBuffer = gl.createBuffer();
+    gl.bindVertexArray(shardVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, shardBuffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    [3, 3, 2, 1, 1].reduce((offset, size, loc) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, offset * 4); return offset + size; }, 0);
+    gl.bindVertexArray(null);
+
+    const texParams = filter => {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    const textures = [0, 1].map(u => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); texParams(gl.LINEAR_MIPMAP_LINEAR); return t; });
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    // each picture over the whole area, units 2 (mask) and 3 (face)
+    const layers = [2, 3].map(unit => { const texture = gl.createTexture(), buffer = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texture); texParams(gl.LINEAR); return { unit, texture, buffer, width: 0, height: 0 }; });
+
+    const projection = new Float32Array(16), model = new Float32Array(16);
+    const view = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const eye = [0.5, 0.625, CAMERA_DISTANCE];
+    let ready = false, frame = 0, visible = true, last = performance.now(), time = 0;
+    let pointerX = 0.5, pointerY = 0.5, targetX = 0.5, targetY = 0.5, speedX = 0, speedY = 0, hover = 0, tiltX = 0, tiltY = 0, burst = 0;
+    let isPointerOver = false, isOpen = false, areaWidth = 1, areaHeight = 1;
+    let unit = 1, focusX = 0.5, focusY = 0.5, height = 1.25, shapeKey = '', imageAspect = [0.75, 0.75];
+    let glow = readColor(LOOK.glow), sparkColor = glow.map(v => (v + (1 - v) * 0.45) * 255), openness = 0;
+    let shards = [], order = [];
+    const particles = [];
+    const coverScale = image => { const a = areaWidth / areaHeight; return image > a ? [a / image, 1] : [1, image / a]; };
+
+    const composeLayers = (pw, ph) => {
+      const max = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)), width = Math.min(max, pw), h = Math.min(max, ph), cu = compose.uniforms;
+      gl.useProgram(compose.program);
+      gl.bindVertexArray(backVao);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      gl.uniform1f(cu.uVignette, S.vignette);
+      layers.forEach((layer, index) => {
+        gl.activeTexture(gl.TEXTURE0 + layer.unit);
+        gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+        if (layer.width !== width || layer.height !== h) { layer.width = width; layer.height = h; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, layer.buffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, layer.texture, 0);
+        gl.viewport(0, 0, width, h);
+        gl.uniform1i(cu.uSource, index);
+        gl.uniform2f(cu.uScale, ...coverScale(imageAspect[index]));
+        gl.uniform1f(cu.uZoom, index ? 0.985 : 1);
+        gl.uniform1f(cu.uGamma, index ? 1.04 : 1);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.activeTexture(gl.TEXTURE0 + layer.unit);
+        gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+      });
+      gl.bindVertexArray(null);
+    };
+
+    // the size and the shards; runs on a resize, never per frame
+    const update = () => {
+      const ratio = Math.min(W.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+      areaWidth = Math.max(1, host.clientWidth); areaHeight = Math.max(1, host.clientHeight);
+      unit = 1; focusX = FOCUS_X; focusY = (FOCUS_Y * areaHeight) / areaWidth;
+      const pw = Math.round(areaWidth * ratio), ph = Math.round(areaHeight * ratio);
+      if (canvas.width !== pw || canvas.height !== ph) { canvas.width = sparkCanvas.width = pw; canvas.height = sparkCanvas.height = ph; }
+      spark.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const nextHeight = Math.round((areaHeight / areaWidth) * 1000) / 1000;
+      const key = `${nextHeight} ${S.shardDensity}`;
+      if (key !== shapeKey) {
+        shapeKey = key; height = nextHeight;
+        const built = buildShards(height, S.shardDensity, unit, focusX, focusY);
+        shards = built.shards; order = shards.slice();
+        gl.bindBuffer(gl.ARRAY_BUFFER, shardBuffer); gl.bufferData(gl.ARRAY_BUFFER, built.vertices, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, built.indices, gl.STATIC_DRAW);
+        if (isOpen) shards.forEach(s => { s.alpha = 0; s.flying = true; });
+      }
+      const fov = 2 * Math.atan(height / 2 / CAMERA_DISTANCE), f = 1 / Math.tan(fov / 2), near = 0.05, far = 20;
+      projection.fill(0);
+      projection[0] = f / (areaWidth / areaHeight); projection[5] = f;
+      projection[10] = (far + near) / (near - far); projection[11] = -1; projection[14] = (2 * far * near) / (near - far);
+      eye[1] = height / 2; view[12] = -eye[0]; view[13] = -eye[1]; view[14] = -eye[2];
+      if (ready) composeLayers(pw, ph);
+    };
+
+    const addSparks = (x, y, amount, power) => {
+      if (reduce || !S.sparks) return;
+      for (let i = 0; i < amount && particles.length < MAX_SPARKS; i++) {
+        const angle = Math.random() * Math.PI * 2, push = (40 + Math.random() * 220) * power;
+        particles.push({ x: x * areaWidth, y: (1 - y / height) * areaHeight, vx: Math.cos(angle) * push, vy: Math.sin(angle) * push - 40 * power,
+          life: 0, max: 0.35 + Math.random() * 0.7, size: 0.6 + Math.random() * 1.6, gravity: 260 });
+      }
+    };
+    const shatter = () => {
+      burst = reduce ? 0 : 1;
+      shards.forEach(s => {
+        const dx = s.cx - pointerX, dy = s.cy - pointerY, d = Math.hypot(dx, dy) || 1, push = 0.7 + s.rnd * 1.1 + 0.45 / (0.25 + d / unit);
+        s.flying = true; s.back = null; s.fly = [s.ox, s.oy, s.z];
+        s.fv = reduce ? [0, 0, 0] : [(dx / d) * push * 0.34 * unit, ((dy / d) * push * 0.34 + 0.3) * unit, (0.35 + s.rnd * 0.8 + 0.18 / (0.2 + d)) * unit];
+        s.ax = normalize(dy + (s.axisJ - 0.5), -dx + (s.rnd - 0.5), (s.axisJ - 0.5) * 1.4);
+        s.spin = reduce ? 0 : (3 + s.rnd * 6) * (s.axisJ < 0.5 ? -1 : 1);
+        s.fa = s.ang;
+      });
+      addSparks(pointerX, pointerY, 90, 1);
+    };
+    // each shard flies home, from the face outward
+    const reassemble = () => {
+      shards.forEach(s => {
+        const d = Math.hypot(s.cx - focusX, s.cy - focusY) / unit;
+        s.back = { t: reduce ? 0 : -(d * 0.55 + s.rnd * 0.18), from: s.flying ? s.fly.slice() : [s.ox, s.oy, s.z], fromA: s.fa };
+        s.flying = false; s.alpha = 1;
+      });
+    };
+    const spring = (p, v, target, k, damp, dt) => { const n = v + ((target - p) * k - v * damp) * dt; return [p + n * dt, n]; };
+
+    // steps the pointer, the shards and the sparks; says whether anything still moves
+    const simulate = dt => {
+      const px = pointerX, py = pointerY, catchUp = Math.min(1, dt * 10);
+      let moving = false;
+      pointerX += (targetX - pointerX) * catchUp; pointerY += (targetY - pointerY) * catchUp;
+      speedX += ((pointerX - px) / dt - speedX) * Math.min(1, dt * 8);
+      speedY += ((pointerY - py) / dt - speedY) * Math.min(1, dt * 8);
+      const hoverTarget = isPointerOver && !isOpen ? 1 : 0, openTarget = isOpen ? 1 : 0;
+      openness += (openTarget - openness) * (reduce ? 1 : Math.min(1, dt * 2.5));
+      hover += (hoverTarget - hover) * Math.min(1, dt * 5);
+      const amount = reduce ? 0 : S.parallax;
+      const leanX = isPointerOver ? (pointerX - 0.5) * amount : 0, leanY = isPointerOver ? (0.5 - pointerY / height) * amount : 0;
+      tiltX += (leanX - tiltX) * Math.min(1, dt * 5); tiltY += (leanY - tiltY) * Math.min(1, dt * 5);
+      moving ||= Math.abs(targetX - pointerX) > 0.0002 || Math.abs(targetY - pointerY) > 0.0002 || Math.abs(speedX) + Math.abs(speedY) > 0.01
+        || Math.abs(hoverTarget - hover) > 0.001 || Math.abs(openTarget - openness) > 0.001 || Math.abs(leanX - tiltX) > 0.0005 || Math.abs(leanY - tiltY) > 0.0005;
+      const radius = (S.revealSize / 100) * unit, liftScale = S.lift * unit, speed = Math.min(1.5, Math.hypot(speedX, speedY) / unit);
+      shards.forEach(s => {
+        if (s.flying) {
+          if (s.alpha <= 0) return;
+          s.fv[1] -= 1.35 * unit * dt;
+          s.fv = s.fv.map(v => v * (1 - dt * 0.55));
+          s.fly = s.fly.map((v, k) => v + s.fv[k] * dt);
+          s.fa += s.spin * dt;
+          const gone = Math.abs(s.cx + s.fly[0] - 0.5) > 0.75 || s.cy + s.fly[1] < -0.2;
+          s.alpha = Math.max(0, s.alpha - dt * (reduce ? 3 : s.fly[2] > 1.3 * unit || gone ? 2.2 : 0.38));
+          s.flash *= Math.exp(-dt * 6); s.crack = Math.max(0, s.crack - dt * 2); s.lift = Math.min(1, s.lift + dt * 4);
+          moving = true;
+          return;
+        }
+        if (s.back) {
+          s.back.t += dt / 0.75;
+          const t = Math.max(0, Math.min(1, s.back.t)), e = 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+          s.ox = s.back.from[0] * (1 - e); s.oy = s.back.from[1] * (1 - e); s.z = s.back.from[2] * (1 - e); s.fa = s.back.fromA * (1 - e);
+          s.alpha = Math.min(1, 0.15 + t * 1.6); s.lift = 1 - t;
+          moving = true;
+          if (s.back.t >= 1) {
+            s.back = null; s.flash = reduce ? 0 : 1;
+            s.ox = s.oy = s.z = s.fa = s.ang = s.va = s.vz = 0;
+            if (Math.random() < 0.35) addSparks(s.cx, s.cy, 4, 0.5);
+          }
+          return;
+        }
+        // near the pointer a shard cracks, lifts toward you and tips away
+        const dx = s.cx - pointerX, dy = s.cy - pointerY, d = Math.hypot(dx, dy), reach = radius * (0.82 + s.rnd * 0.36);
+        const force = hover * Math.pow(Math.max(0, 1 - d / reach), 0.85);
+        const crack = hover * Math.min(1, Math.max(0, (radius * 1.2 - d) / (radius * 0.7)));
+        const outX = d ? dx / d : 0, outY = d ? dy / d : 0, push = force * (0.11 + s.rnd * 0.05) * unit;
+        const zTarget = (force * (0.05 + s.rnd * 0.04) + force * speed * 0.03) * liftScale;
+        const angTarget = (force * (1.3 + s.axisJ * 0.4) + (force * speed * 0.3) / unit) * S.lift;
+        const oxTarget = outX * push, oyTarget = outY * push;
+        if (d) s.ax = normalize(-dy, dx, 0);
+        s.crack += (crack - s.crack) * Math.min(1, dt * 9);
+        [s.z, s.vz] = spring(s.z, s.vz, zTarget, 140, 15, dt);
+        [s.ang, s.va] = spring(s.ang, s.va, angTarget, 110, 11, dt);
+        s.ox += (oxTarget - s.ox) * Math.min(1, dt * 10); s.oy += (oyTarget - s.oy) * Math.min(1, dt * 10);
+        s.fa = s.ang; s.lift = Math.min(1, Math.abs(s.ang) / 1.1); s.flash *= Math.exp(-dt * 5);
+        if (force > 0.4 && speed > 0.3 && Math.random() < dt * 12) addSparks(s.cx, s.cy, 1, 0.35);
+        moving ||= Math.abs(s.vz) > 0.0001 || Math.abs(s.va) > 0.001 || Math.abs(zTarget - s.z) > 0.0001 || Math.abs(angTarget - s.ang) > 0.001
+          || Math.abs(oxTarget - s.ox) > 0.0001 || Math.abs(oyTarget - s.oy) > 0.0001 || Math.abs(crack - s.crack) > 0.001 || s.flash > 0.003;
+      });
+      burst *= Math.exp(-dt * 1.4); if (burst < 0.002) burst = 0;
+      return moving || burst > 0 || particles.length > 0;
+    };
+
+    // a shard's tip about its axis, then its place
+    const setModel = (s, x, y, z) => {
+      const [ax, ay, az] = s.ax, c = Math.cos(s.fa), n = Math.sin(s.fa), t = 1 - c;
+      model[0] = t * ax * ax + c; model[1] = t * ax * ay + n * az; model[2] = t * ax * az - n * ay;
+      model[4] = t * ax * ay - n * az; model[5] = t * ay * ay + c; model[6] = t * ay * az + n * ax;
+      model[8] = t * ax * az + n * ay; model[9] = t * ay * az - n * ax; model[10] = t * az * az + c;
+      model[12] = x; model[13] = y; model[14] = z; model[15] = 1;
+    };
+
+    const draw = dt => {
+      const bu = back.uniforms, su = shard.uniforms;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      gl.useProgram(back.program);
+      gl.uniform1i(bu.uUnder, 3);
+      gl.uniform2f(bu.uCursor, pointerX, pointerY); gl.uniform2f(bu.uTilt, tiltX, tiltY); gl.uniform2f(bu.uFocus, focusX, focusY);
+      gl.uniform3f(bu.uGlow, ...glow);
+      gl.uniform1f(bu.uHeight, height); gl.uniform1f(bu.uHover, hover); gl.uniform1f(bu.uOpen, openness); gl.uniform1f(bu.uBurst, burst);
+      gl.uniform1f(bu.uTime, time % 600); gl.uniform1f(bu.uGrain, S.grain / 100); gl.uniform1f(bu.uUnit, unit);
+      gl.bindVertexArray(backVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // the shards on top: flat ones first, lifted ones last
+      gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(shard.program);
+      gl.uniformMatrix4fv(su.uProjection, false, projection); gl.uniformMatrix4fv(su.uView, false, view);
+      gl.uniform3f(su.uEye, ...eye); gl.uniform3f(su.uGlow, ...glow);
+      gl.uniform1i(su.uTop, 2); gl.uniform1f(su.uUnit, unit); gl.uniform2f(su.uTilt, tiltX, tiltY);
+      gl.bindVertexArray(shardVao);
+      order.sort((a, b) => (a.flying ? a.fly[2] : a.z) - (b.flying ? b.fly[2] : b.z));
+      for (const s of order) {
+        if (s.alpha <= 0.003) continue;
+        if (s.flying) setModel(s, s.cx + s.fly[0], s.cy + s.fly[1], s.fly[2]); else setModel(s, s.cx + s.ox, s.cy + s.oy, s.z);
+        gl.uniformMatrix4fv(su.uModel, false, model);
+        gl.uniform1f(su.uCrack, s.crack); gl.uniform1f(su.uLift, s.lift); gl.uniform1f(su.uAlpha, s.alpha); gl.uniform1f(su.uFlash, s.flash);
+        gl.drawElements(gl.TRIANGLES, s.count, gl.UNSIGNED_SHORT, s.start * 2);
+      }
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+      // the sparks, on their own canvas
+      spark.clearRect(0, 0, areaWidth, areaHeight);
+      if (!particles.length) return;
+      spark.globalCompositeOperation = 'lighter';
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life += dt;
+        if (p.life > p.max) { particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
+        p.vy += p.gravity * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt;
+        const b = Math.max(dt, 0.001);
+        spark.strokeStyle = hexColor(sparkColor, (1 - p.life / p.max) * 0.95);
+        spark.lineWidth = p.size;
+        spark.beginPath(); spark.moveTo(p.x - p.vx * b, p.y - p.vy * b); spark.lineTo(p.x, p.y); spark.stroke();
+      }
+      spark.globalCompositeOperation = 'source-over';
+    };
+
+    // runs only while something moves, the portrait is on screen and the tab is visible
+    const loop = () => {
+      const now = performance.now(), dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
+      last = now; time += dt;
+      const moving = simulate(dt);
+      draw(dt);
+      frame = moving && visible && !D.hidden ? requestAnimationFrame(loop) : 0;
+    };
+    const wake = () => { if (!ready || frame || !visible || D.hidden) return; last = performance.now(); frame = requestAnimationFrame(loop); };
+    const redraw = () => { if (ready && !frame) draw(0); };
+
+    const toggle = () => {
+      isOpen = !isOpen;
+      button.setAttribute('aria-pressed', String(isOpen));
+      if (isOpen) shatter(); else reassemble();
+      wake();
+    };
+    const pointAt = e => {
+      const box = host.getBoundingClientRect();
+      targetX = (e.clientX - box.left) / box.width;
+      targetY = (1 - (e.clientY - box.top) / box.height) * height;
+    };
+    const aimAtFace = () => { targetX = pointerX = focusX; targetY = pointerY = focusY; };
+    host.addEventListener('pointermove', e => { pointAt(e); isPointerOver = true; wake(); });
+    host.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; isPointerOver = false; wake(); });
+    // touch has no hover: a finger cracks the mask where it lands; a tap (a click, so never a scroll) shatters it
+    host.addEventListener('pointerdown', e => { if (e.button) return; pointAt(e); pointerX = targetX; pointerY = targetY; isPointerOver = true; wake(); });
+    const release = e => { if (e.pointerType !== 'touch') return; isPointerOver = false; wake(); };
+    W.addEventListener('pointerup', release); W.addEventListener('pointercancel', release);
+    button.addEventListener('click', e => {
+      if (e.detail === 0) aimAtFace(); else { pointAt(e); pointerX = targetX; pointerY = targetY; }   // keyboard: aim at the face
+      toggle();
+    });
+    button.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen) { e.preventDefault(); aimAtFace(); toggle(); } });
+
+    // a new pair of pictures (on a theme change); the old ones stay until both are in
+    let request = 0;
+    const load = () => {
+      if (!isDark() || ready) return;
+      const id = ++request, L = LOOK;
+      Promise.all([loadImage(L.mask), loadImage(L.reveal)]).then(images => {
+        if (id !== request) return;
+        images.forEach((im, i) => {
+          gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, textures[i]);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+          gl.generateMipmap(gl.TEXTURE_2D);
+        });
+        imageAspect = images.map(im => im.naturalWidth / Math.max(1, im.naturalHeight));
+        ready = true;
+        update();
+        host.classList.add('on');
+        redraw();
+      }).catch(() => {});
+    };
+    // light mode: the portrait alone; back to dark, the mask (a shattered one comes back whole)
+    new MutationObserver(() => {
+      setStill();
+      if (!isDark() && isOpen) { isOpen = false; button.setAttribute('aria-pressed', 'false'); shards.forEach(s => { s.flying = false; s.back = null; s.alpha = 1; s.ox = s.oy = s.z = s.fa = s.ang = s.va = s.vz = 0; }); particles.length = 0; burst = 0; openness = 0; redraw(); }
+      load();
+    }).observe(root, { attributes: true, attributeFilter: ['data-mode'] });
+
+    new ResizeObserver(() => { update(); redraw(); }).observe(host);
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }).observe(host);
+    D.addEventListener('visibilitychange', wake);
+    update();
+    aimAtFace();
+    load();
+  }
+  if (IS_HOME && !EMBED) safe('portal', initPortal);
 
   /* ================================================================== project screens, full size
      Any screen in a room (a monitor's recording or design, a phone's app) opens full size: it grows out of
