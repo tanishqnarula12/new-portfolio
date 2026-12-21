@@ -651,8 +651,8 @@ main .chip[style*="min-height"] { align-items: stretch !important; }   /* .chip 
 }
 
 /* the header badge on phones: Tanishq's avatar instead of the "T." monogram */
-.mob-hdr__badge { background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(26, 23, 21, .06) !important; overflow: hidden; }
-html[data-mode=dark] .mob-hdr__badge { background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; }
+.mob-hdr__badge { background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(26, 23, 21, .06) !important; overflow: hidden; }
+html[data-mode=dark] .mob-hdr__badge { background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; }
 .mob-hdr__badge > * { visibility: hidden; }
 
 /* the questionnaire: a solid sheet, not frosted glass (on a phone the hero showed through it) */
@@ -702,7 +702,7 @@ body:has(#stack) #loader, body:has(main.shell) #loader { display: none !importan
 .navm .close-btn:active svg { transform: rotate(90deg) scale(.9); }
 /* the menu's own logo: the avatar (the old badge clipped "Tanishq." into a circle) */
 .navm__top .brand { width: 40px; height: 40px; flex: none; border-radius: 50%; overflow: hidden; font-size: 0;
-  background: url(/images/profile/tn-avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; border: 1px solid rgba(255, 255, 255, .14); }
+  background: url(/images/profile/avatar.png) 50% 45% / 112% no-repeat, rgba(255, 255, 255, .1) !important; border: 1px solid rgba(255, 255, 255, .14); }
 .navm__top .brand > * { display: none !important; }
 /* the status line at the bottom: quiet on the dark menu instead of a bright white pill */
 .navm .clock { background: rgba(255, 255, 255, .06) !important; border: 1px solid rgba(255, 255, 255, .14) !important; box-shadow: none !important;
