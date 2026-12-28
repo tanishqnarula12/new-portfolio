@@ -1639,7 +1639,7 @@
           const seen = [];
           for (const v of vids) {
             const c = v.closest('.card'), scr = v.parentElement;
-            if (!c || !scr || v.error) continue;
+            if (!c || !scr || v.error || v.closest('[data-off]')) continue;
             const r = scr.getBoundingClientRect(); if (r.height < 1) continue;
             // a screen on view counts even before React has marked its card, so the first recording starts at once
             if (!c.classList.contains('on') && !(r.bottom > 0 && r.top < innerHeight)) continue;
@@ -1765,8 +1765,10 @@
   function initScreens() {
     const SEL = '#stack .mon__screen, #stack .phone__screen';
     const card = s => s.closest('.card');
-    const titleOf = s => (card(s)?.querySelector('h2')?.textContent || '').trim();
-    const subOf = s => (card(s)?.querySelector('.sub')?.textContent || '').trim();
+    // a card with several recordings (.vids) names the one on show; its first is the project itself
+    const picked = s => { const b = card(s)?.querySelector('.vids [aria-pressed="true"]'); return b && b.dataset.sub ? b : null; };
+    const titleOf = s => { const b = picked(s), t = (card(s)?.querySelector('h2')?.textContent || '').trim(); return b ? `${t}: ${b.textContent.trim()}` : t; };
+    const subOf = s => (picked(s)?.dataset.sub || card(s)?.querySelector('.sub')?.textContent || '').trim();
     const prep = () => $$(SEL).forEach(s => {
       if (s.dataset.tnx || !s.querySelector('video, img.page, img.fit')) return;
       const play = !!s.querySelector('video');
@@ -1778,6 +1780,29 @@
     // the React page gets its attributes only once it has hydrated, so the two never disagree
     if (W.__next_f) { let n = 0; const wait = () => { if (hasFiber($('#stack .card')) || ++n > 60) prep(); else setTimeout(wait, 150); }; wait(); }
     else prep();
+
+    // choosing another recording: it plays in the card's own screen. Buttons with data-dev also switch the device
+    // on show (Xenio: the film in a phone, the screen recording on a monitor)
+    D.addEventListener('click', e => {
+      const b = e.target.closest?.('.vids button'), c = b && b.closest('.card'); if (!c || cur) return;
+      const dev = b.dataset.dev;
+      if (dev) $$('.stage > *', c).forEach(d => d.toggleAttribute('data-off', !d.classList.contains(dev)));
+      const v = $(dev ? `.${dev} video` : 'video', c); if (!v) return;
+      const scr = v.parentElement;
+      if (b.getAttribute('aria-pressed') !== 'true') {
+        $$('.vids button', c).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        if (!dev) {
+          v.poster = `/media/work/${b.dataset.vid}.jpg`;
+          v.src = `/media/work/${b.dataset.vid}${LIGHT() ? '-m' : '-sd'}.mp4`;
+          if (!reduced()) v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+        }
+        scr.setAttribute('aria-label', `Watch ${titleOf(scr)} full size`);
+      }
+      // on a phone the screen sits above the list: bring it back if it has scrolled away
+      const r = scr.getBoundingClientRect(), y = r.top + scrollY - 84;
+      if (r.top < 40 || r.top + r.height * .6 > innerHeight) { if (W.__lenis) W.__lenis.scrollTo(y, { duration: .7 }); else scrollTo({ top: y, behavior: reduced() ? 'auto' : 'smooth' }); }
+      W.__pickVideo && W.__pickVideo();
+    });
 
     let lb, box, cap, xbtn, cur = null;
     function build() {
@@ -1814,7 +1839,7 @@
     // the screen's own video back into its screen, as it was
     function goHome(v) {
       const h = v.__home; if (!h) return;
-      v.controls = false;
+      v.controls = false; v.muted = true;                       // sound is for full size only
       if (h.style === null) v.removeAttribute('style'); else v.setAttribute('style', h.style);
       if (h.next && h.next.parentNode === h.parent) h.parent.insertBefore(v, h.next); else h.parent.appendChild(v);
     }
@@ -1845,7 +1870,7 @@
       hd.addEventListener('seeked', () => { ready = true; });
       const swap = () => {
         if (swapped || !alive()) return; swapped = true;
-        hd.controls = true; mine.live = hd;
+        hd.controls = true; hd.volume = el.volume; hd.muted = el.muted; mine.live = hd;
         el.style.transition = 'opacity .18s ease'; el.style.opacity = '0'; el.style.pointerEvents = 'none';
         setTimeout(() => { if (cur === mine && el.isConnected && el.parentNode === box) { el.pause(); goHome(el); } }, 220);
       };

@@ -802,3 +802,30 @@ html:has(#stack)::view-transition-new(root) { animation: tnArchOpen .8s cubic-be
 .doors.tn-armed::before { right: 100%; }
 .doors.tn-armed::after { left: 100%; }
 .doors.tn-armed .doors__floor { box-shadow: -55vw 0 0 0 var(--floor), 55vw 0 0 0 var(--floor); }
+
+/* ================================================================== a card with several recordings: a plain list, the one on show is lit */
+.vids { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 22px; max-width: 46ch; margin: 0 0 24px; padding: 0; }
+.vids--row { display: flex; flex-wrap: wrap; gap: 2px 26px; }
+.vids button { position: relative; width: 100%; padding: 7px 0 7px 16px; border: 0; background: none; color: rgba(var(--fg-rgb), .66);
+  font: inherit; font-size: 14px; line-height: 1.4; font-weight: 500; text-align: left; cursor: pointer; transition: color .2s ease; -webkit-tap-highlight-color: transparent; }
+.vids button::before { content: ""; position: absolute; left: 0; top: calc(7px + .5em); width: 6px; height: 6px; border-radius: 50%;
+  background: rgba(var(--fg-rgb), .28); transition: background .2s ease, transform .2s ease; }
+.vids button[aria-pressed="true"] { color: rgb(var(--fg-rgb)); font-weight: 600; }
+.vids button[aria-pressed="true"]::before { background: var(--accent); transform: scale(1.3); }
+.vids button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+@media (hover: hover) { .vids button:hover { color: rgb(var(--fg-rgb)); } }
+@media (max-width: 899.98px) { .vids { gap: 0 14px; margin-bottom: 14px; } .vids button { padding-block: 11px; font-size: 13.5px; } .vids button::before { top: calc(11px + .5em); } }
+
+/* a film in the phone mockup, and a card with two devices of which one is on show */
+.phone__screen.vid { background: #050608; aspect-ratio: 9 / 16; }   /* the film's own shape, so it fills the screen */
+.card--phone.card--duo .phone { --k: 1.14; width: calc(var(--w) * var(--k)); }
+.phone__screen.vid video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.card--duo .stage > * { grid-area: 1 / 1; transition: transform 1.2s cubic-bezier(.16, 1, .3, 1), opacity .35s ease, visibility 0s; }
+.card--duo .stage > [data-off] { opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, .35s; }
+.card--duo .stage:has(> .phone[data-off])::after { width: 62%; bottom: 0; opacity: 0; }
+@media (max-width: 899.98px) { .card--duo .stage > [data-off] { display: none; } }
+
+/* ================================================================== room header: nothing cut off or overlapping */
+@media (min-width: 1200px) and (max-width: 1339.98px) { #rn .rn__clock .d { display: none; } }
+@media (max-width: 430px) { #rn .rn__in { gap: 8px; } }
+@media (max-width: 379.98px) { .backd { font-size: 13px !important; padding: 0 12px 0 10px !important; } }
