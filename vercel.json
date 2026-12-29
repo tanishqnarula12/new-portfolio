@@ -3,7 +3,13 @@
   "trailingSlash": true,
   "redirects": [
     { "source": "/developer", "destination": "/ui-ux-designer/", "permanent": true },
-    { "source": "/developer/:path*", "destination": "/ui-ux-designer/", "permanent": true }
+    { "source": "/developer/:path*", "destination": "/ui-ux-designer/", "permanent": true },
+    {
+      "source": "/resume/Tanishq-Narula-Software-Developer.pdf",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|LinkedInBot|Twitterbot|TelegramBot|Slackbot|Discordbot).*" }],
+      "destination": "/resume/",
+      "permanent": false
+    }
   ],
   "headers": [
     {
